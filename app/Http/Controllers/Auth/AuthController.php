@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureSessionVerified;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\PreloginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Models\User;
+use App\Support\KdfRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -25,7 +29,9 @@ class AuthController extends Controller
         $email = $request->string('email');
         $user = User::where('email', $email)->first();
 
-        if ($user) {
+        // Una cuenta creada con Google y sin clave maestra todavía no tiene salt:
+        // contestar null la distinguiría de un email inexistente.
+        if ($user && $user->kdf_salt) {
             return response()->json($user->kdfParams());
         }
 
@@ -56,6 +62,8 @@ class AuthController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        // Presentó el verifier: si la sesión venía de Google sin verificar, ya no lo está.
+        $request->session()->forget(EnsureSessionVerified::SESSION_KEY);
 
         return response()->json($this->sessionPayload($user), 201);
     }
@@ -68,7 +76,10 @@ class AuthController extends Controller
     {
         $user = User::where('email', $request->string('email'))->first();
 
-        if (! $user || ! Hash::check($request->string('verifier'), $user->password)) {
+        // Sin usuario (o sin clave maestra) igual se paga un Argon2id contra un hash
+        // ficticio: si no, la respuesta más rápida delataría qué emails existen.
+        $hash = $user?->password ?: $this->dummyHash();
+        if (! Hash::check($request->string('verifier'), $hash) || ! $user?->password) {
             throw ValidationException::withMessages([
                 'email' => 'Credenciales inválidas.',
             ]);
@@ -76,6 +87,8 @@ class AuthController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        // Presentó el verifier: si la sesión venía de Google sin verificar, ya no lo está.
+        $request->session()->forget(EnsureSessionVerified::SESSION_KEY);
 
         return response()->json($this->sessionPayload($user));
     }
@@ -86,7 +99,36 @@ class AuthController extends Controller
      */
     public function session(Request $request): JsonResponse
     {
-        return response()->json($this->sessionPayload($request->user()));
+        return response()->json($this->sessionPayload($request->user(), $this->requiresVerifier($request)));
+    }
+
+    /**
+     * Una sesión abierta con Google presenta el verifier (derivado de la clave
+     * maestra en el cliente) para liberar la bóveda. Recién acá se entrega el
+     * protected_key; el desbloqueo sigue siendo local.
+     */
+    public function verify(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'verifier' => ['required', 'string', 'size:44', 'regex:/^[A-Za-z0-9+\/]{43}=$/'],
+        ]);
+
+        $user = $request->user();
+        if (! $user->password || ! Hash::check($data['verifier'], $user->password)) {
+            throw ValidationException::withMessages([
+                'verifier' => 'Contraseña maestra incorrecta.',
+            ]);
+        }
+
+        $request->session()->forget(EnsureSessionVerified::SESSION_KEY);
+        $request->session()->regenerate();
+
+        return response()->json($this->sessionPayload($user));
+    }
+
+    private function requiresVerifier(Request $request): bool
+    {
+        return (bool) $request->session()->get(EnsureSessionVerified::SESSION_KEY);
     }
 
     public function logout(Request $request): JsonResponse
@@ -109,15 +151,7 @@ class AuthController extends Controller
             abort(409, 'La bóveda ya está configurada.');
         }
 
-        $data = $request->validate([
-            'kdf_type' => ['required', 'integer', 'in:1'],
-            'kdf_memory' => ['required', 'integer', 'min:8192', 'max:1048576'],
-            'kdf_iterations' => ['required', 'integer', 'min:1', 'max:10'],
-            'kdf_parallelism' => ['required', 'integer', 'min:1', 'max:16'],
-            'kdf_salt' => ['required', 'string', 'size:24', 'regex:/^[A-Za-z0-9+\/=]+$/'],
-            'verifier' => ['required', 'string', 'size:44', 'regex:/^[A-Za-z0-9+\/=]+$/'],
-            'protected_key' => ['required', 'string', 'regex:/^v\d+\.[A-Za-z0-9+\/=]+\.[A-Za-z0-9+\/=]+$/'],
-        ]);
+        $data = $request->validate(KdfRules::rules());
 
         $user->update([
             'password' => Hash::make($data['verifier']),
@@ -132,9 +166,14 @@ class AuthController extends Controller
         return response()->json($this->sessionPayload($user));
     }
 
-    private function sessionPayload(User $user): array
+    /**
+     * Con $requiresVerifier (sesión de Google aún sin verifier) no se entrega el
+     * protected_key: el cliente pide la clave maestra y llama a /auth/verify.
+     */
+    private function sessionPayload(User $user, bool $requiresVerifier = false): array
     {
         return [
+            'verificacion_requerida' => $requiresVerifier,
             'user' => [
                 'id' => $user->id,
                 'email' => $user->email,
@@ -143,9 +182,15 @@ class AuthController extends Controller
                 'demo' => $user->isDemo(),
             ],
             'kdf' => $user->kdfParams(),
-            'protected_key' => $user->protected_key,
+            'protected_key' => $requiresVerifier ? null : $user->protected_key,
             'key_version' => $user->key_version,
         ];
+    }
+
+    /** Hash Argon2id de un valor aleatorio, con los mismos parámetros que los reales. */
+    private function dummyHash(): string
+    {
+        return Cache::rememberForever('auth.dummy_hash', fn () => Hash::make(Str::random(64)));
     }
 
     private function fakeSalt(string $email): string

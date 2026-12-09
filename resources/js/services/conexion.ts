@@ -57,12 +57,23 @@ export function alVolverLaConexion(handler: () => void): void {
     reconnectHandlers.push(handler);
 }
 
+/** Debe coincidir con DATOS en public/sw.js. */
+const CACHE_DATOS = 'secretos-datos-v1';
+
 /** Le pide al service worker que borre lo guardado de la API (logout, otro usuario). */
 export function borrarDatosGuardados(): void {
     try {
         navigator.serviceWorker?.controller?.postMessage('borrar-datos');
     } catch {
         /* sin service worker */
+    }
+    // Además, directo desde la página: si el SW no controla esta pestaña (recarga
+    // forzada, primera visita, SW actualizándose) el mensaje no llega, y la copia
+    // con protected_key + bóveda cifrada quedaría en disco después del logout.
+    try {
+        void globalThis.caches?.delete(CACHE_DATOS).catch(() => {});
+    } catch {
+        /* Cache Storage no disponible */
     }
 }
 

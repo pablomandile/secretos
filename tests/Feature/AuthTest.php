@@ -93,6 +93,21 @@ class AuthTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors('protected_key');
     }
 
+    /** Piso anti-downgrade: nada por debajo de Argon2id 64 MiB / 3 iteraciones. */
+    public function test_registro_rechaza_kdf_por_debajo_del_piso(): void
+    {
+        $this->postJson('/api/auth/register', $this->validRegisterPayload(['kdf_memory' => 8192]))
+            ->assertStatus(422)->assertJsonValidationErrors('kdf_memory');
+
+        $this->postJson('/api/auth/register', $this->validRegisterPayload(['kdf_iterations' => 1]))
+            ->assertStatus(422)->assertJsonValidationErrors('kdf_iterations');
+
+        $this->postJson('/api/auth/register', $this->validRegisterPayload(['kdf_salt' => str_repeat('A', 24)]))
+            ->assertStatus(422)->assertJsonValidationErrors('kdf_salt');
+
+        $this->assertGuest();
+    }
+
     public function test_email_duplicado_es_rechazado(): void
     {
         User::factory()->create(['email' => 'pablo@example.com']);

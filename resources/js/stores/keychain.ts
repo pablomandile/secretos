@@ -3,7 +3,7 @@ import { computed, shallowRef } from 'vue';
 
 import { decryptString, encryptString } from '@/crypto/cipher';
 import { zero } from '@/crypto/encoding';
-import { deriveMasterKey, type KdfParams } from '@/crypto/kdf';
+import { assertSafeKdfParams, deriveMasterKey, type KdfParams } from '@/crypto/kdf';
 import { deriveWrappingKey, unwrapVaultKey } from '@/crypto/keys';
 
 /**
@@ -31,6 +31,9 @@ export const useKeychainStore = defineStore('keychain', () => {
         salt: string,
         protectedKey: string,
     ): Promise<void> {
+        // El desbloqueo no envía nada, pero si el servidor bajó los parámetros, el
+        // próximo login o cambio de clave sí lo haría: mejor frenarlo desde ya.
+        assertSafeKdfParams(kdf);
         const masterKey = await deriveMasterKey(password, salt, kdf);
         try {
             const wrappingKey = await deriveWrappingKey(masterKey);

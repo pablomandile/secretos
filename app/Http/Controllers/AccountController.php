@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\KdfRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,13 +23,7 @@ class AccountController extends Controller
 
         $data = $request->validate([
             'current_verifier' => ['required', 'string', 'size:44'],
-            'verifier' => ['required', 'string', 'size:44', 'regex:/^[A-Za-z0-9+\/=]+$/'],
-            'kdf_type' => ['required', 'integer', 'in:1'],
-            'kdf_memory' => ['required', 'integer', 'min:8192', 'max:1048576'],
-            'kdf_iterations' => ['required', 'integer', 'min:1', 'max:10'],
-            'kdf_parallelism' => ['required', 'integer', 'min:1', 'max:16'],
-            'kdf_salt' => ['required', 'string', 'size:24', 'regex:/^[A-Za-z0-9+\/=]+$/'],
-            'protected_key' => ['required', 'string', 'regex:/^v\d+\.[A-Za-z0-9+\/=]+\.[A-Za-z0-9+\/=]+$/'],
+            ...KdfRules::rules(),
         ]);
 
         $user = $request->user();

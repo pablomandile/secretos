@@ -13,16 +13,19 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('auth')->group(function () {
     Route::post('prelogin', [AuthController::class, 'prelogin'])->middleware('throttle:10,1');
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:credenciales');
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('session', [AuthController::class, 'session']);
         Route::post('logout', [AuthController::class, 'logout']);
         Route::post('setup-key', [AuthController::class, 'setupKey']);
+        // Sesión abierta con Google: prueba conocer la clave maestra para liberar la bóveda.
+        Route::post('verify', [AuthController::class, 'verify'])->middleware('throttle:credenciales');
     });
 });
 
-Route::middleware('auth:sanctum')->group(function () {
+// 'verificada': una sesión de Google sin verifier no toca la bóveda (ver EnsureSessionVerified).
+Route::middleware(['auth:sanctum', 'throttle:api', 'verificada'])->group(function () {
     Route::get('vault', [VaultController::class, 'index']);
 
     Route::get('trash', [EntryController::class, 'trash']);
@@ -47,7 +50,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('tags/{tag}', [TagController::class, 'update']);
     Route::delete('tags/{tag}', [TagController::class, 'destroy']);
 
-    Route::put('account/master-password', [AccountController::class, 'updateMasterPassword'])->middleware('throttle:10,1');
+    Route::put('account/master-password', [AccountController::class, 'updateMasterPassword'])->middleware('throttle:credenciales');
     Route::patch('account/preferences', [AccountController::class, 'updatePreferences']);
 
     // Roadmap (stubs 501): backup cifrado e import KeePass/CSV, ambos del lado cliente.

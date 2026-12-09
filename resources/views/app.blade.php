@@ -12,6 +12,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Secretos">
+    <meta name="registro-abierto" content="{{ config('secretos.registro_abierto') ? '1' : '0' }}">
     @if (config('demo.enabled'))
     <meta name="demo-email" content="{{ config('demo.email') }}">
     <meta name="demo-password" content="{{ config('demo.password') }}">

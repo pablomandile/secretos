@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import ToastEventBus from 'primevue/toasteventbus';
 
 import { marcarConexion, marcarSinConexion } from '@/services/conexion';
@@ -44,6 +44,8 @@ export function setUnauthorizedHandler(handler: () => void): void {
  */
 const SESSION_PROBE = '/auth/session';
 
+const MAX_REINTENTOS_429 = 3;
+
 api.interceptors.response.use(
     (response) => {
         // El service worker marca con X-Sin-Conexion lo que salió de la copia guardada.
@@ -54,7 +56,24 @@ api.interceptors.response.use(
         }
         return response;
     },
-    (error) => {
+    async (error) => {
+        // Rate limit (429): esperar lo que diga Retry-After y reintentar. Sobre todo
+        // para la importación de KeePass, que hace un POST por entrada.
+        const config = error.config as (InternalAxiosRequestConfig & { _reintentos?: number }) | undefined;
+        // El login no se reintenta: ahí el 429 es una respuesta para la persona.
+        if (
+            error.response?.status === 429 &&
+            config &&
+            !String(config.url ?? '').startsWith('/auth/') &&
+            (config._reintentos ?? 0) < MAX_REINTENTOS_429
+        ) {
+            config._reintentos = (config._reintentos ?? 0) + 1;
+            const segundos = Number(error.response.headers?.['retry-after']);
+            const espera = Number.isFinite(segundos) && segundos > 0 ? Math.min(segundos, 60) * 1000 : 2000;
+            await new Promise((resolve) => setTimeout(resolve, espera));
+            return api(config);
+        }
+
         if (error.response?.status === 401) {
             csrfReady = false;
             if (error.config?.url !== SESSION_PROBE) onUnauthorized?.();

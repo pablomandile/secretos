@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { AxiosError } from 'axios';
+import { WeakKdfError } from '@/crypto/kdf';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
 import InputText from 'primevue/inputtext';
@@ -9,19 +10,28 @@ import Password from 'primevue/password';
 import Message from 'primevue/message';
 
 import { useAuthStore } from '@/stores/auth';
+import { metaDelServidor, registroAbierto } from '@/services/instancia';
 import AppLogo from '@/components/AppLogo.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 
 const email = ref('');
 const password = ref('');
 const loading = ref(false);
-const error = ref('');
+// Errores que llegan del callback de Google (redirección del servidor).
+const ERRORES_GOOGLE: Record<string, string> = {
+    google: 'No se pudo iniciar sesión con Google.',
+    'google-email': 'Google no confirmó que ese email esté verificado. Usá tu contraseña maestra.',
+    'registro-cerrado': 'Esta instancia no acepta cuentas nuevas: solo pueden entrar las que ya existen.',
+};
+const error = ref(ERRORES_GOOGLE[String(route.query.error ?? '')] ?? '');
+const puedeRegistrarse = registroAbierto();
 
 // Solo en la instancia demo: el servidor publica las credenciales en el <head>.
-const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? '';
+const meta = metaDelServidor;
 const demo = meta('demo-email') ? { email: meta('demo-email'), password: meta('demo-password') } : null;
 
 async function enterDemo(): Promise<void> {
@@ -40,7 +50,11 @@ async function submit(): Promise<void> {
         await router.push({ name: 'vault' });
     } catch (e) {
         error.value =
-            e instanceof AxiosError && e.response?.status === 422
+            e instanceof WeakKdfError
+                ? e.message
+                : e instanceof AxiosError && e.response?.status === 429
+                ? 'Demasiados intentos. Esperá un momento y volvé a probar.'
+                : e instanceof AxiosError && e.response?.status === 422
                 ? 'Email o contraseña maestra incorrectos.'
                 : e instanceof AxiosError && !e.response
                   ? 'Sin conexión. Iniciar sesión necesita red; después podrás usar la bóveda sin conexión.'
@@ -112,7 +126,7 @@ async function submit(): Promise<void> {
                         @click="auth.loginWithGoogle()"
                     />
 
-                    <p class="text-center text-sm text-surface-500">
+                    <p v-if="puedeRegistrarse" class="text-center text-sm text-surface-500">
                         ¿No tenés cuenta?
                         <RouterLink :to="{ name: 'register' }" class="text-primary hover:underline">
                             Crear una

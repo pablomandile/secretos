@@ -9,7 +9,7 @@ import {
     isCipherString,
     parseCipherString,
 } from './cipher';
-import { deriveMasterKey, type KdfParams } from './kdf';
+import { assertSafeKdfParams, DEFAULT_KDF_PARAMS, deriveMasterKey, type KdfParams, WeakKdfError } from './kdf';
 import {
     deriveAuthVerifier,
     deriveWrappingKey,
@@ -229,5 +229,30 @@ describe('generador de contraseñas', () => {
         for (const ch of generatePassword(opts)) {
             expect(charset.has(ch)).toBe(true);
         }
+    });
+});
+
+describe('piso de parámetros KDF (anti-downgrade)', () => {
+    it('acepta los parámetros por defecto y otros más fuertes', () => {
+        expect(() => assertSafeKdfParams(DEFAULT_KDF_PARAMS)).not.toThrow();
+        expect(() => assertSafeKdfParams({ type: 1, memory: 131072, iterations: 4, parallelism: 2 })).not.toThrow();
+    });
+
+    it('rechaza parámetros debilitados por el servidor', () => {
+        const weak: KdfParams[] = [
+            { ...DEFAULT_KDF_PARAMS, memory: 8192 },
+            { ...DEFAULT_KDF_PARAMS, iterations: 1 },
+            { ...DEFAULT_KDF_PARAMS, parallelism: 0 },
+            { ...DEFAULT_KDF_PARAMS, type: 2 },
+            { ...DEFAULT_KDF_PARAMS, memory: Number.NaN },
+        ];
+        for (const p of weak) {
+            expect(() => assertSafeKdfParams(p)).toThrow(WeakKdfError);
+        }
+    });
+
+    it('rechaza parámetros absurdamente altos (DoS del navegador)', () => {
+        expect(() => assertSafeKdfParams({ ...DEFAULT_KDF_PARAMS, memory: 4_194_304 })).toThrow(WeakKdfError);
+        expect(() => assertSafeKdfParams({ ...DEFAULT_KDF_PARAMS, iterations: 1000 })).toThrow(WeakKdfError);
     });
 });

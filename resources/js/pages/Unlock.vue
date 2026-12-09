@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AxiosError } from 'axios';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import Button from 'primevue/button';
@@ -27,8 +28,14 @@ async function submit(): Promise<void> {
     } catch (e) {
         // Fallo del tag GCM (OperationError) = contraseña incorrecta (validación 100% local).
         // Cualquier otro error (WASM, WebCrypto no disponible, formato) NO es la contraseña.
-        if (e instanceof DOMException && e.name === 'OperationError') {
+        // En una sesión abierta con Google la clave se valida contra el servidor
+        // (/auth/verify): 422 = incorrecta, 429 = demasiados intentos, sin respuesta = sin red.
+        if ((e instanceof DOMException && e.name === 'OperationError') || (e instanceof AxiosError && e.response?.status === 422)) {
             error.value = 'Contraseña maestra incorrecta.';
+        } else if (e instanceof AxiosError && e.response?.status === 429) {
+            error.value = 'Demasiados intentos. Esperá un momento y volvé a probar.';
+        } else if (e instanceof AxiosError && !e.response) {
+            error.value = 'Sin conexión. Después de entrar con Google, el primer desbloqueo necesita red.';
         } else {
             console.error('Error al desbloquear', e);
             const detail = e instanceof Error ? e.message : String(e);

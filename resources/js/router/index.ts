@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 
 import { useAuthStore } from '@/stores/auth';
 import { useKeychainStore } from '@/stores/keychain';
+import { registroAbierto } from '@/services/instancia';
 
 const router = createRouter({
     history: createWebHistory(),
@@ -18,6 +19,8 @@ const router = createRouter({
             name: 'register',
             component: () => import('@/pages/Register.vue'),
             meta: { guest: true },
+            // Con REGISTRATION_ENABLED=false el servidor rechaza el alta: ni mostrar el formulario.
+            beforeEnter: () => (registroAbierto() ? true : { name: 'login' }),
         },
         {
             path: '/unlock',

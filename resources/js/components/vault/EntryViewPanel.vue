@@ -10,6 +10,7 @@ import { useToast } from 'primevue/usetoast';
 
 import { useVaultStore, compareFolderNames, type DecryptedEntry, type DecryptedFolder } from '@/stores/vault';
 import { useSecretClipboard } from '@/services/clipboard';
+import { safeHref } from '@/services/safeUrl';
 import TotpDisplay from '@/components/vault/TotpDisplay.vue';
 
 const props = defineProps<{ visible: boolean; entry: DecryptedEntry | null }>();
@@ -33,6 +34,9 @@ watch(
 
 // El TOTP (type=3) se muestra como código en vivo, no como campo crudo.
 const totpValue = computed(() => props.entry?.customFields.find((f) => f.type === 3)?.value ?? null);
+
+// Solo http(s) se muestra como enlace: una URL `javascript:` ejecutaría código acá.
+const urlHref = computed(() => safeHref(props.entry?.url));
 const visibleFields = computed(() => props.entry?.customFields.filter((f) => f.type !== 3) ?? []);
 
 function confirmDelete(): void {
@@ -158,9 +162,10 @@ async function confirmMove(): Promise<void> {
             <div v-if="props.entry.url" class="flex flex-col gap-1">
                 <span class="text-xs uppercase text-surface-500">URL</span>
                 <div class="flex items-center justify-between gap-2 rounded-md bg-surface-100 px-3 py-2 dark:bg-surface-800">
-                    <a :href="props.entry.url" target="_blank" rel="noopener noreferrer" class="break-all text-primary hover:underline">
+                    <a v-if="urlHref" :href="urlHref" target="_blank" rel="noopener noreferrer" class="break-all text-primary hover:underline">
                         {{ props.entry.url }}
                     </a>
+                    <span v-else class="break-all">{{ props.entry.url }}</span>
                     <Button icon="pi pi-copy" text rounded @click="copy(props.entry!.url, 'URL copiada')" />
                 </div>
             </div>

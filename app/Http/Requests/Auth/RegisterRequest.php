@@ -2,13 +2,21 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Support\KdfRules;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Http\FormRequest;
 
 class RegisterRequest extends FormRequest
 {
+    /** Corre antes que la validación: con el registro cerrado no se revela si un email existe. */
     public function authorize(): bool
     {
-        return true;
+        return (bool) config('secretos.registro_abierto');
+    }
+
+    protected function failedAuthorization(): void
+    {
+        throw new AuthorizationException('El registro de cuentas nuevas está cerrado en esta instancia.');
     }
 
     public function rules(): array
@@ -17,18 +25,8 @@ class RegisterRequest extends FormRequest
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'name' => ['nullable', 'string', 'max:100'],
 
-            // Parámetros KDF dentro de límites sanos (evita DoS por memoria/tiempo absurdos).
-            'kdf_type' => ['required', 'integer', 'in:1'],
-            'kdf_memory' => ['required', 'integer', 'min:8192', 'max:1048576'],
-            'kdf_iterations' => ['required', 'integer', 'min:1', 'max:10'],
-            'kdf_parallelism' => ['required', 'integer', 'min:1', 'max:16'],
-            'kdf_salt' => ['required', 'string', 'size:24', 'regex:/^[A-Za-z0-9+\/=]+$/'],
-
-            // verifier = base64 de 32 bytes (44 chars con padding).
-            'verifier' => ['required', 'string', 'size:44', 'regex:/^[A-Za-z0-9+\/=]+$/'],
-
-            // protected_key = ciphertext "v1.iv.ct".
-            'protected_key' => ['required', 'string', 'regex:/^v\d+\.[A-Za-z0-9+\/=]+\.[A-Za-z0-9+\/=]+$/'],
+            // Parámetros KDF entre un piso seguro y un techo anti-DoS.
+            ...KdfRules::rules(),
         ];
     }
 }

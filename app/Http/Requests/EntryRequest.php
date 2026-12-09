@@ -32,17 +32,17 @@ class EntryRequest extends FormRequest
             'username' => ['nullable', $cipher],
             'password' => ['nullable', $cipher],
             'url' => ['nullable', $cipher],
-            'notes' => ['nullable', $cipher],
+            'notes' => ['nullable', CipherString::long()],
             'favorite' => ['boolean'],
 
-            'custom_fields' => ['array'],
+            'custom_fields' => ['array', 'max:100'],
             'custom_fields.*.label' => ['required', $cipher],
-            'custom_fields.*.value' => ['required', $cipher],
+            'custom_fields.*.value' => ['required', CipherString::long()],
             'custom_fields.*.type' => ['required', 'integer', 'in:1,2,3'],
             'custom_fields.*.protected' => ['boolean'],
             'custom_fields.*.position' => ['integer', 'min:0'],
 
-            'tag_ids' => ['array'],
+            'tag_ids' => ['array', 'max:100'],
             'tag_ids.*' => [Rule::exists('tags', 'id')->where('user_id', $userId)],
         ];
     }

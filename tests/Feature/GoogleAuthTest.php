@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Socialite\Contracts\Provider;
-use Laravel\Socialite\Contracts\User as SocialiteUser;
+use Laravel\Socialite\Two\User as SocialiteTwoUser;
 use Laravel\Socialite\Facades\Socialite;
 use Mockery;
 use Tests\TestCase;
@@ -20,12 +20,11 @@ class GoogleAuthTest extends TestCase
         $this->withHeader('Origin', 'http://localhost:8000');
     }
 
-    private function fakeGoogleUser(string $id, string $email, ?string $name = 'Usuario'): void
+    private function fakeGoogleUser(string $id, string $email, ?string $name = 'Usuario', bool $emailVerified = true): void
     {
-        $googleUser = Mockery::mock(SocialiteUser::class);
-        $googleUser->shouldReceive('getId')->andReturn($id);
-        $googleUser->shouldReceive('getEmail')->andReturn($email);
-        $googleUser->shouldReceive('getName')->andReturn($name);
+        $googleUser = (new SocialiteTwoUser)
+            ->setRaw(['sub' => $id, 'email' => $email, 'email_verified' => $emailVerified])
+            ->map(['id' => $id, 'email' => $email, 'name' => $name ?? 'Alguien']);
 
         $provider = Mockery::mock(Provider::class);
         $provider->shouldReceive('user')->andReturn($googleUser);

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
 import { toBase64, zero } from '@/crypto/encoding';
-import { deriveMasterKey, DEFAULT_KDF_PARAMS, type KdfParams } from '@/crypto/kdf';
+import { assertSafeKdfParams, deriveMasterKey, DEFAULT_KDF_PARAMS, type KdfParams } from '@/crypto/kdf';
 import {
     deriveAuthVerifier,
     deriveWrappingKey,
@@ -36,8 +36,11 @@ interface ServerKdf {
 interface SessionPayload {
     user: AuthUser;
     kdf: ServerKdf;
-    protected_key: string;
+    /** null mientras una sesión abierta con Google no presente el verifier. */
+    protected_key: string | null;
     key_version: number;
+    /** Sesión de Google que todavía no probó conocer la clave maestra (ver /auth/verify). */
+    verificacion_requerida?: boolean;
 }
 
 function mapKdf(s: ServerKdf): { params: KdfParams; salt: string } {
@@ -60,10 +63,12 @@ export const useAuthStore = defineStore('auth', () => {
     const salt = ref<string | null>(null);
     const protectedKey = ref<string | null>(null);
     const ready = ref(false); // true cuando ya consultamos /session al arrancar
+    // Sesión abierta con Google: el servidor retiene protected_key hasta recibir el verifier.
+    const requiresVerification = ref(false);
 
     const isAuthenticated = computed(() => user.value !== null);
     // Autenticado pero sin bóveda configurada (típico de una cuenta nueva vía Google).
-    const needsSetup = computed(() => isAuthenticated.value && !protectedKey.value);
+    const needsSetup = computed(() => isAuthenticated.value && !protectedKey.value && !requiresVerification.value);
 
     function applySession(data: SessionPayload): void {
         user.value = data.user;
@@ -71,6 +76,7 @@ export const useAuthStore = defineStore('auth', () => {
         kdfParams.value = mapped.params;
         salt.value = mapped.salt;
         protectedKey.value = data.protected_key;
+        requiresVerification.value = data.verificacion_requerida === true;
     }
 
     function reset(): void {
@@ -78,6 +84,7 @@ export const useAuthStore = defineStore('auth', () => {
         kdfParams.value = null;
         salt.value = null;
         protectedKey.value = null;
+        requiresVerification.value = false;
     }
 
     /** Ceremonia de registro: genera la vaultKey y la envía envuelta. */
@@ -119,12 +126,13 @@ export const useAuthStore = defineStore('auth', () => {
         await ensureCsrfCookie();
         const { data: pre } = await api.post<ServerKdf>('/auth/prelogin', { email });
         const { params, salt: loginSalt } = mapKdf(pre);
+        assertSafeKdfParams(params); // antes de derivar el verifier que se envía
         const masterKey = await deriveMasterKey(password, loginSalt, params);
         try {
             const verifier = await deriveAuthVerifier(masterKey);
             const { data } = await api.post<SessionPayload>('/auth/login', { email, verifier });
             const wrappingKey = await deriveWrappingKey(masterKey);
-            keychain.setVaultKey(await unwrapVaultKey(wrappingKey, data.protected_key));
+            keychain.setVaultKey(await unwrapVaultKey(wrappingKey, data.protected_key!));
             applySession(data);
         } finally {
             zero(masterKey);
@@ -183,10 +191,40 @@ export const useAuthStore = defineStore('auth', () => {
 
     /** Desbloqueo tras refresh: re-deriva y desenvuelve con la contraseña. */
     async function unlock(password: string): Promise<void> {
+        if (requiresVerification.value) {
+            await verifyAndUnlock(password);
+            return;
+        }
         if (!kdfParams.value || !salt.value || !protectedKey.value) {
             throw new Error('Falta el contexto de sesión para desbloquear');
         }
         await keychain.unlock(password, kdfParams.value, salt.value, protectedKey.value);
+    }
+
+    /**
+     * Primer desbloqueo de una sesión abierta con Google: el servidor todavía no
+     * entregó protected_key. Se deriva el verifier (igual que en el login), se
+     * presenta en /auth/verify y con la respuesta se desbloquea localmente.
+     */
+    async function verifyAndUnlock(password: string): Promise<void> {
+        if (!kdfParams.value || !salt.value) {
+            throw new Error('Falta el contexto de sesión para desbloquear');
+        }
+        assertSafeKdfParams(kdfParams.value); // el verifier se envía al servidor
+        await ensureCsrfCookie();
+        const masterKey = await deriveMasterKey(password, salt.value, kdfParams.value);
+        try {
+            const verifier = await deriveAuthVerifier(masterKey);
+            const { data } = await api.post<SessionPayload>('/auth/verify', { verifier });
+            if (!data.protected_key) {
+                throw new Error('El servidor no entregó la clave de la bóveda');
+            }
+            const wrappingKey = await deriveWrappingKey(masterKey);
+            keychain.setVaultKey(await unwrapVaultKey(wrappingKey, data.protected_key));
+            applySession(data);
+        } finally {
+            zero(masterKey);
+        }
     }
 
     async function logout(): Promise<void> {
@@ -208,6 +246,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (!kdfParams.value || !salt.value || !protectedKey.value) {
             throw new Error('Falta el contexto de sesión');
         }
+        assertSafeKdfParams(kdfParams.value); // el verifier actual se envía al servidor
         const oldMaster = await deriveMasterKey(currentPassword, salt.value, kdfParams.value);
         let rawVault: Uint8Array;
         try {
@@ -264,6 +303,7 @@ export const useAuthStore = defineStore('auth', () => {
         kdfParams,
         salt,
         protectedKey,
+        requiresVerification,
         ready,
         isAuthenticated,
         needsSetup,

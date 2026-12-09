@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { AxiosError } from 'axios';
+import { WeakKdfError } from '@/crypto/kdf';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
 import Password from 'primevue/password';
@@ -43,7 +44,9 @@ async function changePassword(): Promise<void> {
         toast.add({ severity: 'success', summary: 'Clave maestra actualizada', detail: 'Las otras sesiones se cerraron.', life: 3000 });
     } catch (e) {
         error.value =
-            e instanceof AxiosError && e.response?.status === 422
+            e instanceof WeakKdfError
+                ? e.message
+                : e instanceof AxiosError && e.response?.status === 422
                 ? 'La contraseña actual es incorrecta.'
                 : 'La contraseña maestra actual es incorrecta.';
     } finally {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureSessionVerified;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -16,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Sanctum SPA: sesión stateful + CSRF para el cliente Vue del mismo origen.
         $middleware->statefulApi();
         $middleware->append(SecurityHeaders::class);
+        $middleware->alias(['verificada' => EnsureSessionVerified::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Nunca flashear material sensible a la sesión en errores de validación.
