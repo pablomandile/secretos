@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Console\Command;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -31,4 +32,14 @@ Artisan::command('demo:reset', function () {
     $this->info('Cuenta demo resembrada.');
 })->purpose('Vuelve la cuenta demo a su bóveda de ejemplo');
 
-Schedule::command('demo:reset')->dailyAt('04:00')->when(fn () => config('demo.enabled'));
+/*
+ * Las tareas corren con `Schedule::call()` y no con `Schedule::command()`:
+ * `command()` lanza otro PHP con proc_open, y en el hosting compartido el límite
+ * de procesos lo rechaza cada tanto (`posix_spawn() failed: Operation not
+ * permitted`): el log dice que la tarea falló, pero nunca arrancó. `call()` corre
+ * en el mismo proceso. El `name()` es obligatorio para `withoutOverlapping()` y
+ * es lo que muestra `schedule:list`.
+ */
+$tarea = fn (string $comando): Closure => fn (): bool => Artisan::call($comando) === Command::SUCCESS;
+
+Schedule::call($tarea('demo:reset'))->name('demo:reset')->dailyAt('04:00')->when(fn () => config('demo.enabled'));
